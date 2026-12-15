@@ -1,0 +1,781 @@
+.github/workflows/build.yml
+name: Build DevPocket App
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v5
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '8.13'
+
+      - name: Create All Project Files
+        run: |
+          mkdir -p app/src/main/java/com/devpocket/app
+
+          cat << 'EOF' > gradle.properties
+          org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
+          android.useAndroidX=true
+          kotlin.code.style=official
+          android.nonTransitiveRClass=true
+          EOF
+
+          cat << 'EOF' > settings.gradle.kts
+          pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+          rootProject.name = "DevPocket"
+          include(":app")
+          EOF
+
+          cat << 'EOF' > build.gradle.kts
+          plugins {
+              id("com.android.application") version "8.13.0" apply false
+              id("org.jetbrains.kotlin.android") version "2.0.21" apply false
+              id("org.jetbrains.kotlin.plugin.compose") version "2.0.21" apply false
+          }
+          EOF
+
+          cat << 'EOF' > app/build.gradle.kts
+          plugins {
+              id("com.android.application")
+              id("org.jetbrains.kotlin.android")
+              id("org.jetbrains.kotlin.plugin.compose")
+          }
+
+          android {
+              namespace = "com.devpocket.app"
+              compileSdk = 36
+
+              defaultConfig {
+                  applicationId = "com.devpocket.app"
+                  minSdk = 26
+                  targetSdk = 36
+                  versionCode = 1
+                  versionName = "1.0.0"
+              }
+
+              buildTypes {
+                  release {
+                      isMinifyEnabled = false
+                  }
+              }
+
+              compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
+
+              kotlinOptions {
+                  jvmTarget = "17"
+              }
+
+              buildFeatures {
+                  compose = true
+              }
+          }
+
+          dependencies {
+              implementation("androidx.core:core-ktx:1.15.0")
+              implementation("androidx.activity:activity-compose:1.10.1")
+              implementation(platform("androidx.compose:compose-bom:2026.01.00"))
+              implementation("androidx.compose.ui:ui")
+              implementation("androidx.compose.material3:material3")
+              implementation("androidx.compose.material:material-icons-core")
+          }
+          EOF
+
+          cat << 'EOF' > app/src/main/AndroidManifest.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <application
+                  android:allowBackup="true"
+                  android:label="DevPocket"
+                  android:supportsRtl="true"
+                  android:theme="@android:style/Theme.Material.Light.NoActionBar">
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          EOF
+
+          cat << 'EOF' > app/src/main/java/com/devpocket/app/MainActivity.kt
+          package com.devpocket.app
+
+          import android.content.ClipData
+          import android.content.ClipboardManager
+          import android.content.Context
+          import android.os.Bundle
+          import androidx.activity.ComponentActivity
+          import androidx.activity.compose.setContent
+          import androidx.activity.enableEdgeToEdge
+          import androidx.compose.foundation.horizontalScroll
+          import androidx.compose.foundation.layout.*
+          import androidx.compose.foundation.lazy.LazyColumn
+          import androidx.compose.foundation.lazy.items
+          import androidx.compose.foundation.rememberScrollState
+          import androidx.compose.foundation.shape.RoundedCornerShape
+          import androidx.compose.material.icons.Icons
+          import androidx.compose.material.icons.filled.Check
+          import androidx.compose.material.icons.filled.Close
+          import androidx.compose.material.icons.filled.Home
+          import androidx.compose.material.icons.filled.Info
+          import androidx.compose.material.icons.filled.PlayArrow
+          import androidx.compose.material.icons.filled.Refresh
+          import androidx.compose.material.icons.filled.Search
+          import androidx.compose.material.icons.filled.Star
+          import androidx.compose.material3.*
+          import androidx.compose.runtime.*
+          import androidx.compose.ui.Alignment
+          import androidx.compose.ui.Modifier
+          import androidx.compose.ui.platform.LocalContext
+          import androidx.compose.ui.text.font.FontFamily
+          import androidx.compose.ui.text.font.FontWeight
+          import androidx.compose.ui.unit.dp
+          import kotlinx.coroutines.launch
+
+          class MainActivity : ComponentActivity() {
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  super.onCreate(savedInstanceState)
+                  enableEdgeToEdge()
+                  setContent {
+                      MaterialTheme(colorScheme = lightColorScheme()) {
+                          DevPocketApp()
+                      }
+                  }
+              }
+          }
+
+          data class DevGuide(
+              val id: String,
+              val title: String,
+              val category: String,
+              val summary: String,
+              val codeSnippet: String,
+              val explanation: String
+          )
+
+          data class QuizQuestion(
+              val question: String,
+              val options: List<String>,
+              val correctIndex: Int,
+              val explanation: String
+          )
+
+          val sampleGuides = listOf(
+              DevGuide(
+                  id = "kt_null",
+                  title = "Kotlin Null Safety & Elvis Operator",
+                  category = "Kotlin",
+                  summary = "Safely handle nullable values without NullPointerException.",
+                  codeSnippet = """
+                      val name: String? = getUserName()
+                      val length = name?.length ?: 0
+                      println("Length: ${'$'}length")
+                  """.trimIndent(),
+                  explanation = "Use ?. for safe calls and ?: (Elvis operator) to provide a fallback value when the left side is null."
+              ),
+              DevGuide(
+                  id = "kt_data",
+                  title = "Data Classes & Copy",
+                  category = "Kotlin",
+                  summary = "Create immutable state objects with auto-generated equals & copy.",
+                  codeSnippet = """
+                      data class User(val id: Int, val name: String)
+                      val u1 = User(1, "Ayesha")
+                      val u2 = u1.copy(name = "Ali")
+                  """.trimIndent(),
+                  explanation = "Data classes automatically generate equals(), hashCode(), toString(), and copy() for clean state updates."
+              ),
+              DevGuide(
+                  id = "cmp_state",
+                  title = "Jetpack Compose State (remember)",
+                  category = "Compose",
+                  summary = "Store and update UI state across recompositions.",
+                  codeSnippet = """
+                      var count by remember { mutableIntStateOf(0) }
+                      Button(onClick = { count++ }) {
+                          Text("Clicked ${'$'}count times")
+                      }
+                  """.trimIndent(),
+                  explanation = "remember keeps the value across recompositions, while mutableStateOf triggers a UI redraw whenever the value changes."
+              ),
+              DevGuide(
+                  id = "cmp_lazy",
+                  title = "Efficient Lists with LazyColumn",
+                  category = "Compose",
+                  summary = "Render long scrollable lists without memory overhead.",
+                  codeSnippet = """
+                      LazyColumn(
+                          contentPadding = PaddingValues(16.dp),
+                          verticalArrangement = Arrangement.spacedBy(8.dp)
+                      ) {
+                          items(itemsList, key = { it.id }) { item ->
+                              Text(item.title)
+                          }
+                      }
+                  """.trimIndent(),
+                  explanation = "LazyColumn only composes items currently visible on screen. Always provide a unique key for smooth animations."
+              ),
+              DevGuide(
+                  id = "git_undo",
+                  title = "Undo Last Commit Safely",
+                  category = "Git",
+                  summary = "Roll back a commit while keeping your edited files intact.",
+                  codeSnippet = """
+                      git reset --soft HEAD~1
+                      git status
+                  """.trimIndent(),
+                  explanation = "--soft moves the branch pointer back one commit while keeping your changes staged so you can fix and recommit."
+              ),
+              DevGuide(
+                  id = "api_http",
+                  title = "REST HTTP Status Codes",
+                  category = "APIs",
+                  summary = "Quick cheatsheet for common backend response codes.",
+                  codeSnippet = """
+                      200 OK           -> Request succeeded
+                      201 Created      -> Resource created
+                      400 Bad Request  -> Invalid input
+                      401 Unauthorized -> Missing/invalid token
+                      404 Not Found    -> Endpoint/item missing
+                      500 Server Error -> Backend failure
+                  """.trimIndent(),
+                  explanation = "Always check 4xx (client errors) vs 5xx (server errors) when debugging mobile API requests."
+              ),
+              DevGuide(
+                  id = "sql_join",
+                  title = "SQL Inner Join Query",
+                  category = "SQL",
+                  summary = "Combine matching rows from two related database tables.",
+                  codeSnippet = """
+                      SELECT orders.id, users.name
+                      FROM orders
+                      INNER JOIN users ON orders.user_id = users.id
+                      ORDER BY orders.id DESC;
+                  """.trimIndent(),
+                  explanation = "INNER JOIN returns only records where the join condition matches in both tables."
+              )
+          )
+
+          val sampleQuestions = listOf(
+              QuizQuestion(
+                  question = "Which operator provides a default value when a Kotlin expression is null?",
+                  options = listOf("!!", "?:", "::", "->"),
+                  correctIndex = 1,
+                  explanation = "The Elvis operator (?:) returns the right-hand fallback value if the left side is null."
+              ),
+              QuizQuestion(
+                  question = "Which Jetpack Compose layout only renders items currently visible on screen?",
+                  options = listOf("Column", "ScrollView", "LazyColumn", "Box"),
+                  correctIndex = 2,
+                  explanation = "LazyColumn recycles and composes only visible items, making it ideal for large lists."
+              ),
+              QuizQuestion(
+                  question = "Which HTTP status code means authentication is missing or invalid?",
+                  options = listOf("201", "400", "401", "503"),
+                  correctIndex = 2,
+                  explanation = "401 Unauthorized indicates missing, expired, or invalid authentication credentials."
+              ),
+              QuizQuestion(
+                  question = "What does `git reset --soft HEAD~1` do?",
+                  options = listOf(
+                      "Deletes all local files permanently",
+                      "Undoes the last commit and keeps changes staged",
+                      "Pushes changes to origin",
+                      "Creates a new remote branch"
+                  ),
+                  correctIndex = 1,
+                  explanation = "--soft moves HEAD back by one commit without discarding your working files or staging area."
+              ),
+              QuizQuestion(
+                  question = "In Android, what file format is required when uploading new apps to Google Play?",
+                  options = listOf(".apk", ".exe", ".aab", ".zip"),
+                  correctIndex = 2,
+                  explanation = "Google Play requires new apps to be uploaded as an Android App Bundle (.aab)."
+              )
+          )
+
+          @OptIn(ExperimentalMaterial3Api::class)
+          @Composable
+          fun DevPocketApp() {
+              val context = LocalContext.current
+              val prefs = remember { context.getSharedPreferences("devpocket_prefs", Context.MODE_PRIVATE) }
+
+              var savedIds by remember {
+                  mutableStateOf(prefs.getStringSet("saved_ids", emptySet())?.toSet() ?: emptySet())
+              }
+
+              fun toggleBookmark(id: String) {
+                  val updated = if (id in savedIds) savedIds - id else savedIds + id
+                  savedIds = updated
+                  prefs.edit().putStringSet("saved_ids", HashSet(updated)).apply()
+              }
+
+              var selectedTab by remember { mutableIntStateOf(0) }
+              var showAboutDialog by remember { mutableStateOf(false) }
+              val snackbarHostState = remember { SnackbarHostState() }
+              val scope = rememberCoroutineScope()
+
+              fun copyToClipboard(label: String, text: String) {
+                  val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                  clipboard.setPrimaryClip(ClipData.newPlainText(label, text))
+                  scope.launch {
+                      snackbarHostState.showSnackbar("Copied snippet to clipboard")
+                  }
+              }
+
+              Scaffold(
+                  topBar = {
+                      TopAppBar(
+                          title = {
+                              Column {
+                                  Text("DevPocket", fontWeight = FontWeight.Bold)
+                                  Text(
+                                      text = "Offline Developer Reference",
+                                      style = MaterialTheme.typography.labelSmall,
+                                      color = MaterialTheme.colorScheme.onSurfaceVariant
+                                  )
+                              }
+                          },
+                          actions = {
+                              IconButton(onClick = { showAboutDialog = true }) {
+                                  Icon(Icons.Default.Info, contentDescription = "About App")
+                              }
+                          }
+                      )
+                  },
+                  snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+                  bottomBar = {
+                      NavigationBar {
+                          NavigationBarItem(
+                              selected = selectedTab == 0,
+                              onClick = { selectedTab = 0 },
+                              icon = { Icon(Icons.Default.Home, contentDescription = "Guides") },
+                              label = { Text("Guides") }
+                          )
+                          NavigationBarItem(
+                              selected = selectedTab == 1,
+                              onClick = { selectedTab = 1 },
+                              icon = { Icon(Icons.Default.PlayArrow, contentDescription = "Quiz") },
+                              label = { Text("Quiz") }
+                          )
+                          NavigationBarItem(
+                              selected = selectedTab == 2,
+                              onClick = { selectedTab = 2 },
+                              icon = { Icon(Icons.Default.Star, contentDescription = "Saved") },
+                              label = { Text("Saved (${savedIds.size})") }
+                          )
+                      }
+                  }
+              ) { innerPadding ->
+                  Box(
+                      modifier = Modifier
+                          .fillMaxSize()
+                          .padding(innerPadding)
+                  ) {
+                      when (selectedTab) {
+                          0 -> GuidesScreen(
+                              guides = sampleGuides,
+                              savedIds = savedIds,
+                              onToggleBookmark = ::toggleBookmark,
+                              onCopyCode = ::copyToClipboard
+                          )
+                          1 -> QuizScreen(questions = sampleQuestions)
+                          2 -> SavedScreen(
+                              guides = sampleGuides.filter { it.id in savedIds },
+                              savedIds = savedIds,
+                              onToggleBookmark = ::toggleBookmark,
+                              onCopyCode = ::copyToClipboard
+                          )
+                      }
+                  }
+              }
+
+              if (showAboutDialog) {
+                  AlertDialog(
+                      onDismissRequest = { showAboutDialog = false },
+                      title = { Text("About DevPocket") },
+                      text = {
+                          Text(
+                              "DevPocket is an offline developer cheatsheet and study quiz app.\n\n" +
+                                  "Privacy: All bookmarks are stored locally on your device. " +
+                                  "No personal data is collected or shared."
+                          )
+                      },
+                      confirmButton = {
+                          TextButton(onClick = { showAboutDialog = false }) {
+                              Text("Close")
+                          }
+                      }
+                  )
+              }
+          }
+
+          @Composable
+          fun GuidesScreen(
+              guides: List<DevGuide>,
+              savedIds: Set<String>,
+              onToggleBookmark: (String) -> Unit,
+              onCopyCode: (String, String) -> Unit
+          ) {
+              var searchQuery by remember { mutableStateOf("") }
+              var selectedCategory by remember { mutableStateOf("All") }
+              val categories = listOf("All", "Kotlin", "Compose", "Git", "APIs", "SQL")
+
+              val filtered = guides.filter { guide ->
+                  val matchesCategory = selectedCategory == "All" || guide.category == selectedCategory
+                  val matchesQuery = searchQuery.isBlank() ||
+                      guide.title.contains(searchQuery, ignoreCase = true) ||
+                      guide.summary.contains(searchQuery, ignoreCase = true) ||
+                      guide.codeSnippet.contains(searchQuery, ignoreCase = true)
+                  matchesCategory && matchesQuery
+              }
+
+              Column(modifier = Modifier.fillMaxSize()) {
+                  OutlinedTextField(
+                      value = searchQuery,
+                      onValueChange = { searchQuery = it },
+                      placeholder = { Text("Search snippets, Kotlin, Git...") },
+                      leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                      trailingIcon = {
+                          if (searchQuery.isNotEmpty()) {
+                              IconButton(onClick = { searchQuery = "" }) {
+                                  Icon(Icons.Default.Close, contentDescription = "Clear")
+                              }
+                          }
+                      },
+                      singleLine = true,
+                      modifier = Modifier
+                          .fillMaxWidth()
+                          .padding(horizontal = 16.dp, vertical = 8.dp)
+                  )
+
+                  Row(
+                      modifier = Modifier
+                          .fillMaxWidth()
+                          .horizontalScroll(rememberScrollState())
+                          .padding(horizontal = 16.dp, vertical = 4.dp),
+                      horizontalArrangement = Arrangement.spacedBy(8.dp)
+                  ) {
+                      categories.forEach { category ->
+                          FilterChip(
+                              selected = selectedCategory == category,
+                              onClick = { selectedCategory = category },
+                              label = { Text(category) }
+                          )
+                      }
+                  }
+
+                  if (filtered.isEmpty()) {
+                      Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                          Text("No matching guides found.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                      }
+                  } else {
+                      LazyColumn(
+                          contentPadding = PaddingValues(16.dp),
+                          verticalArrangement = Arrangement.spacedBy(12.dp)
+                      ) {
+                          items(filtered, key = { it.id }) { guide ->
+                              GuideCard(
+                                  guide = guide,
+                                  isSaved = guide.id in savedIds,
+                                  onToggleBookmark = { onToggleBookmark(guide.id) },
+                                  onCopyCode = { onCopyCode(guide.title, guide.codeSnippet) }
+                              )
+                          }
+                      }
+                  }
+              }
+          }
+
+          @Composable
+          fun GuideCard(
+              guide: DevGuide,
+              isSaved: Boolean,
+              onToggleBookmark: () -> Unit,
+              onCopyCode: () -> Unit
+          ) {
+              var expanded by remember { mutableStateOf(false) }
+
+              ElevatedCard(
+                  onClick = { expanded = !expanded },
+                  modifier = Modifier.fillMaxWidth()
+              ) {
+                  Column(modifier = Modifier.padding(16.dp)) {
+                      Row(
+                          modifier = Modifier.fillMaxWidth(),
+                          horizontalArrangement = Arrangement.SpaceBetween,
+                          verticalAlignment = Alignment.CenterVertically
+                      ) {
+                          AssistChip(
+                              onClick = { expanded = !expanded },
+                              label = { Text(guide.category) }
+                          )
+                          TextButton(onClick = onToggleBookmark) {
+                              Icon(
+                                  imageVector = Icons.Default.Star,
+                                  contentDescription = null,
+                                  tint = if (isSaved) MaterialTheme.colorScheme.primary
+                                  else MaterialTheme.colorScheme.outline
+                              )
+                              Spacer(Modifier.width(4.dp))
+                              Text(if (isSaved) "Saved" else "Save")
+                          }
+                      }
+
+                      Spacer(Modifier.height(6.dp))
+                      Text(guide.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                      Spacer(Modifier.height(4.dp))
+                      Text(
+                          guide.summary,
+                          style = MaterialTheme.typography.bodyMedium,
+                          color = MaterialTheme.colorScheme.onSurfaceVariant
+                      )
+
+                      if (expanded) {
+                          Spacer(Modifier.height(12.dp))
+                          Surface(
+                              color = MaterialTheme.colorScheme.surfaceVariant,
+                              shape = RoundedCornerShape(8.dp),
+                              modifier = Modifier.fillMaxWidth()
+                          ) {
+                              Text(
+                                  text = guide.codeSnippet,
+                                  fontFamily = FontFamily.Monospace,
+                                  style = MaterialTheme.typography.bodySmall,
+                                  modifier = Modifier.padding(12.dp)
+                              )
+                          }
+                          Spacer(Modifier.height(8.dp))
+                          Text(guide.explanation, style = MaterialTheme.typography.bodySmall)
+                          Spacer(Modifier.height(8.dp))
+                          Row(
+                              modifier = Modifier.fillMaxWidth(),
+                              horizontalArrangement = Arrangement.End
+                          ) {
+                              OutlinedButton(onClick = onCopyCode) {
+                                  Text("Copy Snippet")
+                              }
+                          }
+                      } else {
+                          Spacer(Modifier.height(6.dp))
+                          Text(
+                              "Tap to view code example",
+                              style = MaterialTheme.typography.labelSmall,
+                              color = MaterialTheme.colorScheme.primary
+                          )
+                      }
+                  }
+              }
+          }
+
+          @Composable
+          fun QuizScreen(questions: List<QuizQuestion>) {
+              var currentIndex by remember { mutableIntStateOf(0) }
+              var selectedOption by remember { mutableStateOf<Int?>(null) }
+              var score by remember { mutableIntStateOf(0) }
+              var finished by remember { mutableStateOf(false) }
+
+              if (finished) {
+                  Column(
+                      modifier = Modifier
+                          .fillMaxSize()
+                          .padding(24.dp),
+                      verticalArrangement = Arrangement.Center,
+                      horizontalAlignment = Alignment.CenterHorizontally
+                  ) {
+                      Text("Quiz Complete!", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                      Spacer(Modifier.height(12.dp))
+                      Text(
+                          "Your Score: $score / ${questions.size}",
+                          style = MaterialTheme.typography.titleLarge,
+                          color = MaterialTheme.colorScheme.primary
+                      )
+                      Spacer(Modifier.height(24.dp))
+                      Button(onClick = {
+                          currentIndex = 0
+                          selectedOption = null
+                          score = 0
+                          finished = false
+                      }) {
+                          Icon(Icons.Default.Refresh, contentDescription = null)
+                          Spacer(Modifier.width(8.dp))
+                          Text("Try Again")
+                      }
+                  }
+                  return
+              }
+
+              val current = questions[currentIndex]
+
+              Column(
+                  modifier = Modifier
+                      .fillMaxSize()
+                      .padding(16.dp),
+                  verticalArrangement = Arrangement.spacedBy(12.dp)
+              ) {
+                  Text(
+                      "Question ${currentIndex + 1} of ${questions.size}",
+                      style = MaterialTheme.typography.labelLarge,
+                      color = MaterialTheme.colorScheme.primary
+                  )
+                  LinearProgressIndicator(
+                      progress = { (currentIndex + 1).toFloat() / questions.size },
+                      modifier = Modifier.fillMaxWidth()
+                  )
+                  Spacer(Modifier.height(4.dp))
+                  Text(current.question, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+
+                  current.options.forEachIndexed { index, option ->
+                      val isAnswered = selectedOption != null
+                      val isSelected = selectedOption == index
+                      val isCorrect = index == current.correctIndex
+
+                      val containerColor = when {
+                          !isAnswered -> MaterialTheme.colorScheme.surfaceVariant
+                          isCorrect -> MaterialTheme.colorScheme.primaryContainer
+                          isSelected -> MaterialTheme.colorScheme.errorContainer
+                          else -> MaterialTheme.colorScheme.surfaceVariant
+                      }
+
+                      Card(
+                          onClick = {
+                              if (!isAnswered) {
+                                  selectedOption = index
+                                  if (index == current.correctIndex) score++
+                              }
+                          },
+                          colors = CardDefaults.cardColors(containerColor = containerColor),
+                          modifier = Modifier.fillMaxWidth()
+                      ) {
+                          Row(
+                              modifier = Modifier.padding(16.dp),
+                              verticalAlignment = Alignment.CenterVertically,
+                              horizontalArrangement = Arrangement.SpaceBetween
+                          ) {
+                              Text(option, modifier = Modifier.weight(1f))
+                              if (isAnswered && isCorrect) {
+                                  Icon(Icons.Default.Check, contentDescription = "Correct")
+                              } else if (isAnswered && isSelected && !isCorrect) {
+                                  Icon(Icons.Default.Close, contentDescription = "Wrong")
+                              }
+                          }
+                      }
+                  }
+
+                  if (selectedOption != null) {
+                      Surface(
+                          color = MaterialTheme.colorScheme.secondaryContainer,
+                          shape = RoundedCornerShape(8.dp),
+                          modifier = Modifier.fillMaxWidth()
+                      ) {
+                          Text(
+                              text = current.explanation,
+                              style = MaterialTheme.typography.bodyMedium,
+                              modifier = Modifier.padding(12.dp)
+                          )
+                      }
+                      Button(
+                          onClick = {
+                              if (currentIndex < questions.lastIndex) {
+                                  currentIndex++
+                                  selectedOption = null
+                              } else {
+                                  finished = true
+                              }
+                          },
+                          modifier = Modifier.align(Alignment.End)
+                      ) {
+                          Text(if (currentIndex < questions.lastIndex) "Next Question" else "See Results")
+                      }
+                  }
+              }
+          }
+
+          @Composable
+          fun SavedScreen(
+              guides: List<DevGuide>,
+              savedIds: Set<String>,
+              onToggleBookmark: (String) -> Unit,
+              onCopyCode: (String, String) -> Unit
+          ) {
+              if (guides.isEmpty()) {
+                  Box(
+                      modifier = Modifier
+                          .fillMaxSize()
+                          .padding(24.dp),
+                      contentAlignment = Alignment.Center
+                  ) {
+                      Text(
+                          "No saved guides yet.\nTap 'Save' on any guide to bookmark it for quick offline access.",
+                          style = MaterialTheme.typography.bodyLarge,
+                          color = MaterialTheme.colorScheme.onSurfaceVariant
+                      )
+                  }
+              } else {
+                  LazyColumn(
+                      contentPadding = PaddingValues(16.dp),
+                      verticalArrangement = Arrangement.spacedBy(12.dp)
+                  ) {
+                      items(guides, key = { it.id }) { guide ->
+                          GuideCard(
+                              guide = guide,
+                              isSaved = guide.id in savedIds,
+                              onToggleBookmark = { onToggleBookmark(guide.id) },
+                              onCopyCode = { onCopyCode(guide.title, guide.codeSnippet) }
+                          )
+                      }
+                  }
+              }
+          }
+          EOF
+
+      - name: Accept Android SDK Licenses
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses || true
+
+      - name: Build APK and AAB
+        run: gradle assembleDebug bundleRelease
+
+      - name: Downloadable APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: DevPocket-APK
+          path: app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Downloadable AAB
+        uses: actions/upload-artifact@v7
+        with:
+          name: DevPocket-AAB
+          path: app/build/outputs/bundle/release/app-release.aab
